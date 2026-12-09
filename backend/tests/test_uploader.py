@@ -1199,3 +1199,55 @@ def test_concurrent_duplicate_chunk_uploads_are_safe(upload_test_setup):
 
     finally:
         db.close()
+
+
+class _FakeEmailClient:
+    sent = []
+
+    @classmethod
+    def from_connection_string(cls, _):
+        return cls()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def begin_send(self, message):
+        _FakeEmailClient.sent.append(message)
+
+        class _Poller:
+            async def result(self):
+                return None
+
+        return _Poller()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("itar", [True, False])
+async def test_completion_email_withholds_itar_file_name(upload_test_setup, monkeypatch, itar):
+    app, storage, tmp_path, uploader = upload_test_setup
+
+    _FakeEmailClient.sent = []
+    monkeypatch.setattr(uploader, "EmailClient", _FakeEmailClient)
+
+    record = UploadRecord(
+        link_uuid=TEST_LINK_UUID,
+        case_id="AIS-1234",
+        blob_name="secret-drawing<1>.step",
+        combined_file_size=10,
+        date_uploaded=datetime.datetime.now(datetime.UTC),
+        itar_status=itar,
+    )
+
+    await uploader.sendCompletetionEmail(record)
+
+    content = _FakeEmailClient.sent[0]["content"]
+    if itar:
+        assert "secret-drawing" not in content["plainText"]
+        assert "secret-drawing" not in content["html"]
+        assert "Withheld" in content["plainText"]
+    else:
+        assert "secret-drawing<1>.step" in content["plainText"]
+        assert "secret-drawing&lt;1&gt;.step" in content["html"]

@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import html
 import logging
 import os
 import traceback
@@ -894,6 +895,8 @@ async def sendCompletetionEmail(upload_record: UploadRecord):
         link_entry = find_link_entry(upload_record.link_uuid, db=db)
 
     viewURL = f"https://{os.getenv('FRONTEND_URL')}/support/view-uploads/{upload_record.link_uuid}"
+    # ACS email leaves the enclave, and an ITAR file's name can itself be controlled information
+    file_name = "Withheld for ITAR uploads. View it in the uploader." if upload_record.itar_status else upload_record.blob_name
     if not link_entry:
         logger.warning(f"Unable to send completion email. Link {upload_record.link_uuid} not found.")
         return
@@ -905,7 +908,7 @@ async def sendCompletetionEmail(upload_record: UploadRecord):
                     "plainText": f"""A file has been successfully uploaded through Uploader V3.
 
 Case ID: {upload_record.case_id}
-File Name: {upload_record.blob_name}
+File Name: {file_name}
 File Size: {sizeof_fmt(upload_record.combined_file_size)} 
 Uploaded At: {upload_record.date_uploaded.astimezone(ZoneInfo("America/New_York")).strftime("%B %-d, %Y at %-I:%M:%S %p %Z")}
 
@@ -927,7 +930,7 @@ The uploaded file is now available for review at {viewURL}.
                             </tr>
                             <tr>
                                 <td><strong>File Name:</strong></td>
-                                <td>{upload_record.blob_name}</td>
+                                <td>{html.escape(file_name or "")}</td>
                             </tr>
                             <tr>
                                 <td><strong>File Size:</strong></td>
